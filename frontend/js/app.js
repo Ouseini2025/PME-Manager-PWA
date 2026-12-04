@@ -24,9 +24,15 @@ const saleAmountInput = document.querySelector("#sale-amount");
 let saleProducts = [];
 
 async function loadSaleProducts() {
+    const productSelect = document.querySelector("#sale-product");
+
+    if (!productSelect) {
+        throw new Error("Champ de sélection du produit introuvable.");
+    }
+
     saleProducts = await getAllProducts();
 
-    saleProductSelect.innerHTML = `
+    productSelect.innerHTML = `
         <option value="">Sélectionner un produit</option>
     `;
 
@@ -37,10 +43,9 @@ async function loadSaleProducts() {
         option.textContent =
             `${product.name} | ${formatAmount(product.sellingPrice)} FCFA | Stock : ${product.quantity}`;
 
-        // Empêcher de sélectionner un produit sans stock
         option.disabled = Number(product.quantity) <= 0;
 
-        saleProductSelect.appendChild(option);
+        productSelect.appendChild(option);
     });
 
     updateSaleTotal();
@@ -75,10 +80,12 @@ const originalDashboard = pageContent?.innerHTML ?? "";
 // ==========================================
 
 const DB_NAME = "PMEManagerDB";
-const DB_VERSION = 2;
+const DB_VERSION = 5;
+
 const SALES_STORE = "sales";
 const PRODUCTS_STORE = "products";
-
+const CREDIT_STORE = "credits";
+const EXPENSES_STORE = "expenses";
 
 function openDatabase() {
     return new Promise((resolve, reject) => {
@@ -113,12 +120,50 @@ function openDatabase() {
                     unique: false
                 });
             }
-        };
+
+            // Magasin des crédits clients
+            if (!db.objectStoreNames.contains(CREDIT_STORE)) {
+                    const creditStore = db.createObjectStore(CREDIT_STORE, {
+                        keyPath: "id"
+                    });
+
+                    creditStore.createIndex("client", "client", {
+                        unique: false
+                    });
+
+                    creditStore.createIndex("status", "status", {
+                        unique: false
+                    });
+
+                    creditStore.createIndex("date", "createdAt", {
+                        unique: false
+                    });
+            }
+
+            // Magasin des dépenses
+if (!db.objectStoreNames.contains(EXPENSES_STORE)) {
+    const expenseStore = db.createObjectStore(EXPENSES_STORE, {
+        keyPath: "id"
+    });
+
+    expenseStore.createIndex("date", "date", {
+        unique: false
+    });
+
+    expenseStore.createIndex("category", "category", {
+        unique: false
+    });
+}
+
+        };   
+        
 
         request.onsuccess = () => resolve(request.result);
 
         request.onerror = () => reject(request.error);
     });
+
+             
 }
 
 async function saveSale(sale) {
@@ -148,17 +193,19 @@ async function saveSale(sale) {
 }
 
 
+
 async function saveSaleWithStock(sale) {
     const db = await openDatabase();
 
     return new Promise((resolve, reject) => {
         const transaction = db.transaction(
-            [SALES_STORE, PRODUCTS_STORE],
+            [SALES_STORE, PRODUCTS_STORE, CREDIT_STORE],
             "readwrite"
         );
 
         const salesStore = transaction.objectStore(SALES_STORE);
         const productsStore = transaction.objectStore(PRODUCTS_STORE);
+        const creditsStore = transaction.objectStore(CREDIT_STORE);
 
         let failure = null;
 
@@ -185,11 +232,27 @@ async function saveSaleWithStock(sale) {
             // Déduire la quantité vendue
             product.quantity = currentStock - quantitySold;
 
-            // Mettre à jour le produit
             productsStore.put(product);
 
             // Enregistrer la vente
             salesStore.add(sale);
+
+            // Créer automatiquement un crédit si nécessaire
+            if (sale.payment === "Crédit") {
+                const credit = {
+                    id: crypto.randomUUID(),
+                    saleId: sale.id,
+                    client: sale.client,
+                    initialAmount: Number(sale.amount),
+                    paidAmount: 0,
+                    remainingAmount: Number(sale.amount),
+                    status: "pending",
+                    createdAt: sale.date,
+                    payments: []
+                };
+
+                creditsStore.add(credit);
+            }
         };
 
         request.onerror = () => {
@@ -205,7 +268,8 @@ async function saveSaleWithStock(sale) {
         transaction.onabort = () => {
             db.close();
             reject(
-                failure || transaction.error ||
+                failure ||
+                transaction.error ||
                 new Error("La transaction a échoué.")
             );
         };
@@ -215,6 +279,7 @@ async function saveSaleWithStock(sale) {
         };
     });
 }
+
 
 
 async function getAllSales() {
@@ -241,9 +306,250 @@ async function getAllSales() {
     });
 }
 
+
+async function getAllCredits() {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            [CREDIT_STORE],
+            "readonly"
+        );
+
+        const store = transaction.objectStore(CREDIT_STORE);
+        const request = store.getAll();
+
+        request.onsuccess = () => {
+            resolve(request.result);
+        };
+
+        request.onerror = () => {
+            reject(request.error);
+        };
+
+        transaction.oncomplete = () => {
+            db.close();
+        };
+
+        transaction.onerror = () => {
+            db.close();
+            reject(transaction.error);
+        };
+
+        transaction.onabort = () => {
+            db.close();
+            reject(transaction.error);
+        };
+    });
+}
+
+
+async function addCreditPayment(creditId, amount) {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            [CREDIT_STORE],
+            "readwrite"
+        );
+
+        const store = transaction.objectStore(CREDIT_STORE);
+        const request = store.get(creditId);
+
+        let failure = null;
+
+        request.onsuccess = () => {
+            const credit = request.result;
+
+            if (!credit) {
+                failure = new Error("Crédit introuvable.");
+                transaction.abort();
+                return;
+            }
+
+            const paymentAmount = Number(amount);
+            const remaining = Number(credit.remainingAmount);
+
+            if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+                failure = new Error("Montant de versement invalide.");
+                transaction.abort();
+                return;
+            }
+
+            if (paymentAmount > remaining) {
+                failure = new Error(
+                    "Le versement dépasse le montant restant."
+                );
+                transaction.abort();
+                return;
+            }
+
+            credit.paidAmount =
+                Number(credit.paidAmount) + paymentAmount;
+
+            credit.remainingAmount =
+                Number(credit.initialAmount) - credit.paidAmount;
+
+            credit.status =
+                credit.remainingAmount === 0 ? "paid" : "pending";
+
+            if (!Array.isArray(credit.payments)) {
+                credit.payments = [];
+            }
+
+            credit.payments.push({
+                id: crypto.randomUUID(),
+                amount: paymentAmount,
+                date: new Date().toISOString()
+            });
+
+            store.put(credit);
+        };
+
+        request.onerror = () => {
+            failure = request.error;
+            transaction.abort();
+        };
+
+        transaction.oncomplete = () => {
+            db.close();
+            resolve();
+        };
+
+        transaction.onabort = () => {
+            db.close();
+            reject(
+                failure ||
+                transaction.error ||
+                new Error("Impossible d'enregistrer le versement.")
+            );
+        };
+
+        transaction.onerror = () => {
+            failure = transaction.error;
+        };
+    });
+}
+
+
+
 // ==========================================
 // 2. GESTION DES PRODUITS
 // ==========================================
+
+// ==========================================
+// 3. GESTION DES DEPENSES
+// ==========================================
+
+// Enregistrer une dépense
+async function saveExpense(expense) {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            EXPENSES_STORE,
+            "readwrite"
+        );
+
+        transaction.objectStore(EXPENSES_STORE).add(expense);
+
+        transaction.oncomplete = () => {
+            db.close();
+            resolve(expense);
+        };
+
+        transaction.onerror = () => {
+            db.close();
+            reject(transaction.error);
+        };
+
+        transaction.onabort = () => {
+            db.close();
+            reject(transaction.error);
+        };
+    });
+}
+
+// Récupérer toutes les dépenses
+async function getAllExpenses() {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            EXPENSES_STORE,
+            "readonly"
+        );
+
+        const request = transaction
+            .objectStore(EXPENSES_STORE)
+            .getAll();
+
+        request.onsuccess = () => {
+            const expenses = request.result;
+
+            expenses.sort(
+                (a, b) => new Date(b.date) - new Date(a.date)
+            );
+
+            resolve(expenses);
+        };
+
+        transaction.oncomplete = () => db.close();
+
+        transaction.onerror = () => {
+            db.close();
+            reject(transaction.error);
+        };
+    });
+}
+
+// Modifier une dépense
+async function updateExpense(expense) {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            EXPENSES_STORE,
+            "readwrite"
+        );
+
+        transaction.objectStore(EXPENSES_STORE).put(expense);
+
+        transaction.oncomplete = () => {
+            db.close();
+            resolve(expense);
+        };
+
+        transaction.onerror = () => {
+            db.close();
+            reject(transaction.error);
+        };
+    });
+}
+
+// Supprimer une dépense
+async function deleteExpense(expenseId) {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            EXPENSES_STORE,
+            "readwrite"
+        );
+
+        transaction.objectStore(EXPENSES_STORE).delete(expenseId);
+
+        transaction.oncomplete = () => {
+            db.close();
+            resolve(true);
+        };
+
+        transaction.onerror = () => {
+            db.close();
+            reject(transaction.error);
+        };
+    });
+}
 
 // Enregistrer un nouveau produit
 async function saveProduct(product) {
@@ -349,6 +655,72 @@ async function deleteProduct(productId) {
         };
     });
 }
+
+
+document.addEventListener("click", async event => {
+    const button = event.target.closest(".add-credit-payment");
+    const closeButton = event.target.closest("#close-payment-dialog");
+
+    const dialog = document.querySelector("#payment-dialog");
+
+    if (closeButton) {
+        dialog?.close();
+        return;
+    }
+
+    if (!button) return;
+
+    const credits = await getAllCredits();
+
+    const credit = credits.find(
+        item => String(item.id) === button.dataset.creditId
+    );
+
+    if (!credit) {
+        alert("Crédit introuvable.");
+        return;
+    }
+
+    document.querySelector("#payment-credit-id").value = credit.id;
+
+    document.querySelector("#payment-client").textContent =
+        `Client : ${credit.client}`;
+
+    document.querySelector("#payment-remaining").textContent =
+        `Reste à payer : ${formatAmount(credit.remainingAmount)} FCFA`;
+
+    document.querySelector("#payment-amount").value = "";
+
+    dialog.showModal();
+});
+
+
+document.querySelector("#payment-form")?.addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+
+        const creditId =
+            document.querySelector("#payment-credit-id").value;
+
+        const amount =
+            Number(document.querySelector("#payment-amount").value);
+
+        try {
+            await addCreditPayment(creditId, amount);
+
+            document.querySelector("#payment-dialog").close();
+
+            await renderCreditsPage();
+
+            alert("Versement enregistré avec succès !");
+        } catch (error) {
+            console.error("Erreur de versement :", error);
+            alert(error.message);
+        }
+    }
+);
+
 
 // ==========================================
 // AFFICHAGE DU CATALOGUE PRODUITS
@@ -538,6 +910,386 @@ async function renderProductsPage() {
 }
 
 
+async function renderCreditsPage() {
+    const credits = await getAllCredits();
+
+    pageContent.innerHTML = `
+        <section class="welcome-section">
+            <div>
+                <h1>Crédits clients</h1>
+                <p>Suivez les dettes et les remboursements de vos clients.</p>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Suivi des crédits</h2>
+                    <p>${credits.length} dossier(s) enregistré(s)</p>
+                </div>
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Client</th>
+                            <th>Montant initial</th>
+                            <th>Déjà payé</th>
+                            <th>Reste à payer</th>
+                            <th>Statut</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="credits-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    `;
+
+    const tableBody = document.querySelector("#credits-table-body");
+
+    if (credits.length === 0) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+
+        cell.colSpan = 6;
+        cell.textContent = "Aucun crédit client enregistré.";
+
+        row.appendChild(cell);
+        tableBody.appendChild(row);
+        return;
+    }
+
+    credits.forEach(credit => {
+        const row = document.createElement("tr");
+
+        const values = [
+            credit.client,
+            `${formatAmount(credit.initialAmount)} FCFA`,
+            `${formatAmount(credit.paidAmount)} FCFA`,
+            `${formatAmount(credit.remainingAmount)} FCFA`
+        ];
+
+        values.forEach(value => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.appendChild(cell);
+        });
+
+        const statusCell = document.createElement("td");
+
+        const actionCell = document.createElement("td");
+
+if (credit.status !== "paid") {
+    const paymentButton = document.createElement("button");
+
+    paymentButton.textContent = "Enregistrer un versement";
+    paymentButton.className = "secondary-button";
+    paymentButton.dataset.creditId = credit.id;
+    paymentButton.classList.add("add-credit-payment");
+
+    actionCell.appendChild(paymentButton);
+} else {
+    actionCell.textContent = "Aucune action";
+}
+
+row.appendChild(actionCell);
+
+        const status = document.createElement("span");
+
+        status.textContent =
+            credit.status === "paid" ? "Soldé" : "En attente";
+
+        status.className =
+            credit.status === "paid" ? "status-paid" : "status-pending";
+
+        statusCell.appendChild(status);
+        row.appendChild(statusCell);
+
+        tableBody.appendChild(row);
+    });
+}
+
+function createExpenseDialog() {
+    const existingDialog = document.querySelector("#expense-dialog");
+
+    if (existingDialog) existingDialog.remove();
+
+    const dialog = document.createElement("dialog");
+
+    dialog.id = "expense-dialog";
+    dialog.className = "sale-dialog";
+
+    dialog.innerHTML = `
+        <form id="expense-form" class="dialog-form">
+
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow">GESTION FINANCIÈRE</span>
+                    <h2>Nouvelle dépense</h2>
+                </div>
+
+                <button type="button" id="close-expense-dialog">
+                    ✕
+                </button>
+            </div>
+
+            <label>
+                Description
+                <input
+                    type="text"
+                    name="description"
+                    placeholder="Ex : Achat de fournitures"
+                    required
+                >
+            </label>
+
+            <label>
+                Catégorie
+                <select name="category" required>
+                    <option value="">Choisir une catégorie</option>
+                    <option value="Transport">Transport</option>
+                    <option value="Loyer">Loyer</option>
+                    <option value="Électricité">Électricité</option>
+                    <option value="Eau">Eau</option>
+                    <option value="Fournitures">Fournitures</option>
+                    <option value="Salaires">Salaires</option>
+                    <option value="Achats marchandises">Achats marchandises</option>
+                    <option value="Entretien">Entretien</option>
+                    <option value="Autres">Autres</option>
+                </select>
+            </label>
+
+            <label>
+                Montant (FCFA)
+                <input
+                    type="number"
+                    name="amount"
+                    min="1"
+                    step="1"
+                    placeholder="Ex : 15000"
+                    required
+                >
+            </label>
+
+            <label>
+                Date de la dépense
+                <input
+                    type="date"
+                    name="date"
+                    required
+                    value="${new Date().toISOString().slice(0, 10)}"
+                >
+            </label>
+
+            <div class="dialog-actions">
+                <button type="button" id="cancel-expense">
+                    Annuler
+                </button>
+
+                <button type="submit" class="primary-button">
+                    Enregistrer la dépense
+                </button>
+            </div>
+
+        </form>
+    `;
+
+    document.body.appendChild(dialog);
+
+    return dialog;
+}
+
+// ==========================================
+// AFFICHAGE DU MODULE DEPENSES
+// ==========================================
+
+async function renderExpensesPage() {
+    const expenses = await getAllExpenses();
+
+    const totalExpenses = expenses.reduce(
+        (total, expense) => total + Number(expense.amount),
+        0
+    );
+
+    pageContent.innerHTML = `
+        <section class="welcome-section">
+            <div>
+                <span class="eyebrow">GESTION / FINANCES</span>
+                <h1>Dépenses <em>& charges.</em></h1>
+                <p>Gardez une vision claire des sorties d'argent de votre entreprise.</p>
+            </div>
+        </section>
+
+        <section class="metrics-grid">
+
+            <article class="metric-card">
+                <span class="metric-label">DÉPENSES TOTALES</span>
+                <strong>${formatAmount(totalExpenses)} FCFA</strong>
+                <span class="metric-note">Montant cumulé</span>
+            </article>
+
+            <article class="metric-card">
+                <span class="metric-label">OPÉRATIONS</span>
+                <strong>${expenses.length}</strong>
+                <span class="metric-note">Dépenses enregistrées</span>
+            </article>
+
+        </section>
+
+        <section class="panel">
+
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow">SUIVI FINANCIER</span>
+                    <h2>Historique des dépenses</h2>
+                </div>
+
+                <button class="primary-button" id="add-expense">
+                    ＋ Nouvelle dépense
+                </button>
+            </div>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Description</th>
+                            <th>Catégorie</th>
+                            <th>Date</th>
+                            <th>Montant</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${expenses.length === 0
+                            ? `
+                                <tr>
+                                    <td colspan="5">
+                                        Aucune dépense enregistrée.
+                                    </td>
+                                </tr>
+                            `
+                            : expenses.map(expense => `
+                                <tr>
+                                    <td>${escapeHTML(expense.description)}</td>
+                                    <td>${escapeHTML(expense.category)}</td>
+                                    <td>${new Date(expense.date).toLocaleDateString("fr-FR")}</td>
+                                    <td>${formatAmount(expense.amount)} FCFA</td>
+                                    <td>
+                                        <button class="edit-expense"
+                                            data-id="${escapeHTML(expense.id)}">
+                                            Modifier
+                                        </button>
+
+                                        <button class="delete-expense"
+                                            data-id="${escapeHTML(expense.id)}">
+                                            Supprimer
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join("")
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+
+    `;
+}
+
+function createExpenseDialog() {
+    const existingDialog = document.querySelector("#expense-dialog");
+
+    if (existingDialog) existingDialog.remove();
+
+    const dialog = document.createElement("dialog");
+
+    dialog.id = "expense-dialog";
+    dialog.className = "sale-dialog";
+
+    dialog.innerHTML = `
+        <form id="expense-form" class="dialog-form">
+
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow">GESTION FINANCIÈRE</span>
+                    <h2>Nouvelle dépense</h2>
+                </div>
+
+                <button type="button" id="close-expense-dialog">
+                    ✕
+                </button>
+            </div>
+
+            <label>
+                Description
+                <input
+                    type="text"
+                    name="description"
+                    placeholder="Ex : Achat de fournitures"
+                    required
+                >
+            </label>
+
+            <label>
+                Catégorie
+                <select name="category" required>
+                    <option value="">Choisir une catégorie</option>
+                    <option value="Transport">Transport</option>
+                    <option value="Loyer">Loyer</option>
+                    <option value="Électricité">Électricité</option>
+                    <option value="Eau">Eau</option>
+                    <option value="Fournitures">Fournitures</option>
+                    <option value="Salaires">Salaires</option>
+                    <option value="Achats marchandises">Achats marchandises</option>
+                    <option value="Entretien">Entretien</option>
+                    <option value="Autres">Autres</option>
+                </select>
+            </label>
+
+            <label>
+                Montant (FCFA)
+                <input
+                    type="number"
+                    name="amount"
+                    min="1"
+                    step="1"
+                    placeholder="Ex : 15000"
+                    required
+                >
+            </label>
+
+            <label>
+                Date de la dépense
+                <input
+                    type="date"
+                    name="date"
+                    required
+                    value="${new Date().toISOString().slice(0, 10)}"
+                >
+            </label>
+
+            <div class="dialog-actions">
+                <button type="button" id="cancel-expense">
+                    Annuler
+                </button>
+
+                <button type="submit" class="primary-button">
+                    Enregistrer la dépense
+                </button>
+            </div>
+
+        </form>
+    `;
+
+    document.body.appendChild(dialog);
+
+    return dialog;
+}
 
 // ==========================================
 // 2. NAVIGATION
@@ -582,7 +1334,7 @@ const pages = {
     }
 };
 
-function showPage(pageName) {
+async function showPage(pageName) {
     const page = pages[pageName];
 
     if (!page || !pageContent) return;
@@ -600,13 +1352,20 @@ function showPage(pageName) {
     }
 
     if (pageName === "dashboard") {
-        pageContent.innerHTML = originalDashboard;
-        restoreSavedSales();
+    pageContent.innerHTML = originalDashboard;
 
-    } else if (pageName === "products") {
-        renderProductsPage();
+    await restoreSavedSales();
+    await updateDashboardStock();
+} else if (pageName === "products") {
+    await renderProductsPage();
 
-    } else {
+} else if (pageName === "credits") {
+    await renderCreditsPage();
+
+} else if (pageName === "expenses") {
+    await renderExpensesPage();
+
+} else {
         pageContent.innerHTML = `
             <section class="welcome-section">
                 <div>
@@ -667,19 +1426,31 @@ function formatAmount(amount) {
 // CALCUL DES INDICATEURS DU TABLEAU DE BORD
 // ==========================================
 
-function updateDashboardMetrics(sales) {
+
+async function updateDashboardMetrics(sales) {
     const totalRevenue = sales.reduce(
-        (total, sale) => total + sale.amount,
+        (total, sale) => total + Number(sale.amount || 0),
         0
     );
 
     const totalCredits = sales
         .filter(sale => sale.payment === "Crédit")
-        .reduce((total, sale) => total + sale.amount, 0);
+        .reduce((total, sale) => total + Number(sale.amount || 0), 0);
 
+    // Récupération des dépenses enregistrées
+    const expenses = await getAllExpenses();
+
+    const totalExpenses = expenses.reduce(
+        (total, expense) => total + Number(expense.amount || 0),
+        0
+    );
+
+    const commercialBalance = totalRevenue - totalExpenses;
     const revenueElement = document.querySelector("#metric-revenue");
     const salesCountElement = document.querySelector("#metric-sales-count");
     const creditsElement = document.querySelector("#metric-credit-total");
+    const expensesElement = document.querySelector("#metric-expenses");
+    const balanceElement = document.querySelector("#metric-balance");
     const chartTotalElement = document.querySelector("#chart-total-value");
 
     if (revenueElement) {
@@ -696,10 +1467,103 @@ function updateDashboardMetrics(sales) {
             `${formatAmount(totalCredits)} <small>FCFA</small>`;
     }
 
+    if (expensesElement) {
+        expensesElement.innerHTML =
+            `${formatAmount(totalExpenses)} <small>FCFA</small>`;
+    }
+
+    if (balanceElement) {
+    balanceElement.innerHTML =
+        `${formatAmount(commercialBalance)} <small>FCFA</small>`;
+}
+
     if (chartTotalElement) {
         chartTotalElement.textContent = formatAmount(totalRevenue);
     }
 }
+
+
+
+// ==========================================
+// MISE À JOUR DU PANNEAU DE STOCK
+// ==========================================
+
+async function updateDashboardStock() {
+    try {
+        const db = await openDatabase();
+
+        const products = await new Promise((resolve, reject) => {
+            const transaction = db.transaction("products", "readonly");
+            const request = transaction.objectStore("products").getAll();
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+
+        const lowStockProducts = products.filter(
+            product => Number(product.quantity) <= 5
+        );
+
+        const productCount = document.querySelector("#stock-product-count");
+        const lowCount = document.querySelector("#stock-low-count");
+        const alertCount = document.querySelector("#stock-alert-count");
+        const stockList = document.querySelector("#dashboard-stock-list");
+
+        if (productCount) {
+            productCount.textContent = products.length;
+        }
+
+        if (lowCount) {
+            lowCount.textContent = lowStockProducts.length;
+        }
+
+        if (alertCount) {
+            alertCount.textContent =
+                `${lowStockProducts.length} alerte${lowStockProducts.length > 1 ? "s" : ""}`;
+        }
+
+        if (stockList) {
+            stockList.replaceChildren();
+
+            if (lowStockProducts.length === 0) {
+                const message = document.createElement("p");
+                message.textContent = "Aucun stock faible pour le moment.";
+                stockList.appendChild(message);
+            } else {
+                lowStockProducts.forEach(product => {
+                    const item = document.createElement("div");
+                    item.className = "stock-item";
+
+                    const symbol = document.createElement("div");
+                    symbol.className = "product-symbol";
+                    symbol.textContent = (product.name || "PR").slice(0, 2).toUpperCase();
+
+                    const info = document.createElement("div");
+                    info.className = "product-info";
+
+                    const name = document.createElement("strong");
+                    name.textContent = product.name || "Produit sans nom";
+
+                    const reference = document.createElement("small");
+                    reference.textContent = `Référence : ${product.reference || "Non renseignée"}`;
+
+                    info.append(name, reference);
+
+                    const quantity = document.createElement("div");
+                    quantity.className = "stock-quantity warning";
+                    quantity.textContent = `${product.quantity} unité${Number(product.quantity) > 1 ? "s" : ""}`;
+
+                    item.append(symbol, info, quantity);
+                    stockList.appendChild(item);
+                });
+            }
+        }
+
+    } catch (error) {
+        console.error("Erreur lors du chargement du stock :", error);
+    }
+}
+
 
 function createSaleRow(sale) {
     const row = document.createElement("tr");
@@ -771,7 +1635,7 @@ async function restoreSavedSales() {
             sales.forEach(displaySale);
         }
 
-        updateDashboardMetrics(sales);
+        await updateDashboardMetrics(sales);
 
         console.log(`${sales.length} vente(s) restaurée(s).`);
 
@@ -945,16 +1809,28 @@ document.addEventListener("submit", async event => {
 
 // OUVERTURE DE LA FENÊTRE NOUVELLE VENTE
 
-document.addEventListener("click", event => {
+document.addEventListener("click", async event => {
     const newSaleButton = event.target.closest("#new-sale");
 
     if (!newSaleButton) return;
 
     const dialog = document.querySelector("#sale-dialog");
 
-    if (dialog && !dialog.open) {
-        loadSaleProducts();
-        dialog.showModal();
+    if (!dialog) {
+        console.error("Fenêtre de vente introuvable.");
+        return;
+    }
+
+    try {
+        await loadSaleProducts();
+
+        if (!dialog.open) {
+            dialog.showModal();
+        }
+
+    } catch (error) {
+        console.error("Erreur ouverture vente :", error);
+        alert("Impossible d'ouvrir la fenêtre de vente.");
     }
 });
 
@@ -1057,14 +1933,154 @@ document.addEventListener("change", event => {
         });
 });
 
+
+
 // ==========================================
 // 7. INITIALISATION
 // ==========================================
 
 async function initializeApp() {
-    await restoreSavedSales();
+    try {
+        await restoreSavedSales();
+        await updateDashboardStock();
 
-    console.log("PME Manager : application initialisée.");
+        console.log("PME Manager : application initialisée.");
+
+    } catch (error) {
+        console.error("Initialisation impossible :", error);
+    }
 }
 
-initializeApp();
+document.addEventListener("DOMContentLoaded", initializeApp);
+
+// ==========================================
+// EVENEMENTS DU MODULE DEPENSES
+// ==========================================
+
+// Ouvrir le formulaire
+document.addEventListener("click", event => {
+    const addButton = event.target.closest("#add-expense");
+    const closeButton = event.target.closest("#close-expense-dialog");
+    const cancelButton = event.target.closest("#cancel-expense");
+
+    if (addButton) {
+        const dialog = createExpenseDialog();
+        dialog.showModal();
+    }
+
+    if (closeButton || cancelButton) {
+        document.querySelector("#expense-dialog")?.close();
+    }
+});
+
+
+// Enregistrer une dépense
+document.addEventListener("submit", async event => {
+    if (!event.target.matches("#expense-form")) return;
+
+    event.preventDefault();
+
+    const form = event.target;
+    const formData = new FormData(form);
+
+    const expense = {
+        id: form.dataset.expenseId || crypto.randomUUID(),
+        description: formData.get("description").trim(),
+        category: formData.get("category"),
+        amount: Number(formData.get("amount")),
+        date: new Date(
+            `${formData.get("date")}T12:00:00`
+        ).toISOString(),
+        createdAt: new Date().toISOString()
+    };
+
+    if (
+        !expense.description ||
+        !expense.category ||
+        !Number.isFinite(expense.amount) ||
+        expense.amount <= 0 ||
+        !formData.get("date")
+    ) {
+        alert("Veuillez vérifier les informations de la dépense.");
+        return;
+    }
+
+    try {
+        if (form.dataset.expenseId) {
+    await updateExpense(expense);
+} else {
+    await saveExpense(expense);
+}
+
+        document.querySelector("#expense-dialog")?.close();
+
+        await renderExpensesPage();
+
+        alert("Dépense enregistrée avec succès !");
+
+    } catch (error) {
+        console.error("Erreur dépense :", error);
+        alert("Impossible d'enregistrer la dépense.");
+    }
+});
+
+// ==========================================
+// MODIFIER ET SUPPRIMER UNE DEPENSE
+// ==========================================
+
+document.addEventListener("click", async event => {
+    const editButton = event.target.closest(".edit-expense");
+    const deleteButton = event.target.closest(".delete-expense");
+
+    // MODIFIER UNE DEPENSE
+    if (editButton) {
+        const expenses = await getAllExpenses();
+
+        const expense = expenses.find(
+            item => String(item.id) === editButton.dataset.id
+        );
+
+        if (!expense) {
+            alert("Dépense introuvable.");
+            return;
+        }
+
+        const dialog = createExpenseDialog();
+        const form = dialog.querySelector("#expense-form");
+
+        form.elements.description.value = expense.description;
+        form.elements.category.value = expense.category;
+        form.elements.amount.value = expense.amount;
+        form.elements.date.value = expense.date.slice(0, 10);
+
+        form.dataset.expenseId = expense.id;
+
+        dialog.querySelector("h2").textContent = "Modifier la dépense";
+
+        dialog.querySelector('button[type="submit"]').textContent =
+            "Enregistrer les modifications";
+
+        dialog.showModal();
+    }
+
+    // SUPPRIMER UNE DEPENSE
+    if (deleteButton) {
+        const confirmed = confirm(
+            "Voulez-vous vraiment supprimer cette dépense ?"
+        );
+
+        if (!confirmed) return;
+
+        try {
+            await deleteExpense(deleteButton.dataset.id);
+
+            await renderExpensesPage();
+
+            alert("Dépense supprimée avec succès !");
+
+        } catch (error) {
+            console.error(error);
+            alert("Impossible de supprimer cette dépense.");
+        }
+    }
+});

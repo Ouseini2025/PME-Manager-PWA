@@ -162,171 +162,96 @@
 
         <div class="page-content" id="page-content">
 
-            <section class="welcome-section">
+            
+<!-- EN-TÊTE DU TABLEAU DE BORD -->
+<section class="welcome-section">
+    <div>
+        <h1>Tableau de bord</h1>
+        <p>Vue d'ensemble de l'activité de votre entreprise.</p>
+    </div>
 
-                <div>
-                    <span class="eyebrow">DIMANCHE · 29 NOVEMBRE 2026</span>
-                    <h1>Votre activité,<br><em>en perspective.</em></h1>
-                    <p>
-                        Voici ce qui se passe dans votre entreprise
-                        aujourd'hui.
-                    </p>
-                </div>
+    <button class="primary-button" id="new-sale">
+        <span>＋</span>
+        Enregistrer une vente
+    </button>
+</section>
 
-                <button class="primary-button" id="new-sale">
-                    <span>＋</span> Enregistrer une vente
-                </button>
+<!-- INDICATEURS CLÉS -->
+<section class="metrics-grid" aria-label="Indicateurs clés">
 
-            </section>
+    <article class="metric-card primary-metric">
+        <span class="metric-label">Chiffre d'affaires</span>
+        <strong id="metric-revenue">0 <small>FCFA</small></strong>
+        <span class="metric-note">Données de démonstration</span>
+    </article>
 
-            <!-- METRICS -->
-            <section class="metrics-grid" aria-label="Indicateurs clés">
+    <article class="metric-card">
+        <span class="metric-label">Ventes enregistrées</span>
+        <strong id="metric-sales-count">0</strong>
+        <span class="metric-note">Nombre de transactions</span>
+    </article>
 
-                <article class="metric-card primary-metric">
-                    <span class="metric-label">CHIFFRE D'AFFAIRES</span>
-                    <strong id="metric-revenue">0 <small>FCFA</small></strong>
-                    <span class="metric-note">Donnée fictive de démonstration</span>
-                    <div class="metric-decoration">01</div>
-                </article>
+    <article class="metric-card">
+        <span class="metric-label">Crédits en cours</span>
+        <strong id="metric-credit-total">0 <small>FCFA</small></strong>
+        <span class="metric-note">Données de démonstration</span>
+    </article>
 
-                <article class="metric-card">
-                    <span class="metric-label">VENTES ENREGISTRÉES</span>
-                    <strong id="metric-sales-count">0</strong>
-                    <span class="metric-note">Exemple de données</span>
-                    <div class="metric-decoration">02</div>
-                </article>
+    <article class="metric-card">
+        <span class="metric-label">Dépenses</span>
+        <strong id="metric-expenses">0 <small>FCFA</small></strong>
+        <span class="metric-note">Données de démonstration</span>
+    </article>
 
-                <article class="metric-card">
-                    <span class="metric-label">CRÉDITS EN COURS</span>
-                    <strong id="metric-credit-total">0 <small>FCFA</small></strong>
-                    <span class="metric-note">Exemple de données</span>
-                    <div class="metric-decoration">03</div>
-                </article>
+   <article class="metric-card">
+    <span class="metric-label">Solde commercial</span>
+    <strong id="metric-balance">0 <small>FCFA</small></strong>
+    <span class="metric-note">Ventes - dépenses</span>
+   </article>
 
-                <article class="metric-card">
-                    <span class="metric-label">DÉPENSES</span>
-                    <strong id="metric-expenses">0 <small>FCFA</small></strong>
-                    <span class="metric-note">Exemple de données</span>
-                    <div class="metric-decoration">04</div>
-                </article>
+</section>
 
-            </section>
+
+            
 
             <!-- CHART -->
             <section class="dashboard-grid">
 
-                <article class="panel sales-panel">
+                
+<article class="panel stock-panel">
 
-                    <div class="panel-heading">
-                        <div>
-                            <span class="eyebrow">PERFORMANCE</span>
-                            <h2>Évolution des ventes</h2>
-                            <p>Exemple de chiffre d'affaires mensuel</p>
-                        </div>
+    <div class="panel-heading">
+        <div>
+            <h2>État du stock</h2>
+        </div>
+        <span class="stock-count" id="stock-alert-count">
+            0 alerte
+        </span>
+    </div>
 
-                        <select id="chart-period" aria-label="Période du graphique">
-                            <option value="month">7 derniers mois</option>
-                            <option value="week">Semaine</option>
-                        </select>
-                    </div>
+    <div class="stock-summary">
+        <div>
+            <strong id="stock-product-count">0</strong>
+            <span>Produits référencés</span>
+        </div>
 
-                    <div class="chart-total">
-                        <strong id="chart-total-value">0</strong>
-                        <span>FCFA</span>
-                    </div>
+        <div>
+            <strong id="stock-low-count">0</strong>
+            <span>Stocks faibles</span>
+        </div>
+    </div>
 
-                    <div class="chart" id="sales-chart"
-                        role="img"
-                        aria-label="Graphique illustratif des ventes de juillet à novembre">
+    <div class="stock-list" id="dashboard-stock-list">
+        <p>Chargement du stock...</p>
+    </div>
 
-                        <div class="chart-y-labels">
-                            <span>800k</span>
-                            <span>600k</span>
-                            <span>400k</span>
-                            <span>200k</span>
-                            <span>0</span>
-                        </div>
+    <button class="text-button" type="button"
+            onclick="showPage('products')">
+        Consulter les stocks →
+    </button>
 
-                        <div class="chart-bars">
-                            <div class="chart-column">
-                                <div class="bar" style="--height: 35%"></div>
-                                <span>Juil.</span>
-                            </div>
-                            <div class="chart-column">
-                                <div class="bar" style="--height: 53%"></div>
-                                <span>Août</span>
-                            </div>
-                            <div class="chart-column">
-                                <div class="bar" style="--height: 43%"></div>
-                                <span>Sept.</span>
-                            </div>
-                            <div class="chart-column">
-                                <div class="bar" style="--height: 72%"></div>
-                                <span>Oct.</span>
-                            </div>
-                            <div class="chart-column">
-                                <div class="bar highlighted" style="--height: 88%"></div>
-                                <span>Nov.</span>
-                            </div>
-                        </div>
+</article>
 
-                    </div>
-
-                </article>
-
-                <!-- STOCK -->
-                <article class="panel stock-panel">
-
-                    <div class="panel-heading">
-                        <div>
-                            <span class="eyebrow">SURVEILLANCE</span>
-                            <h2>État du stock</h2>
-                        </div>
-                        <span class="stock-count">2 alertes</span>
-                    </div>
-
-                    <div class="stock-summary">
-                        <div>
-                            <strong>48</strong>
-                            <span>Produits référencés</span>
-                        </div>
-                        <div>
-                            <strong>2</strong>
-                            <span>Stocks faibles</span>
-                        </div>
-                    </div>
-
-                    <div class="stock-list">
-
-                        <div class="stock-item">
-                            <div class="product-symbol">EL</div>
-                            <div class="product-info">
-                                <strong>Écouteurs Bluetooth</strong>
-                                <small>Référence : EL-001</small>
-                            </div>
-                            <div class="stock-quantity warning">
-                                3 unités
-                            </div>
-                        </div>
-
-                        <div class="stock-item">
-                            <div class="product-symbol">CH</div>
-                            <div class="product-info">
-                                <strong>Chargeur USB-C</strong>
-                                <small>Référence : CH-002</small>
-                            </div>
-                            <div class="stock-quantity warning">
-                                2 unités
-                            </div>
-                        </div>
-
-                    </div>
-
-                    <button class="text-button" data-page="products">
-                        Consulter les stocks →
-                    </button>
-
-                </article>
 
             </section>
 
@@ -423,6 +348,37 @@
     </form>
 </dialog>
 
+<dialog id="payment-dialog" class="sale-dialog">
+    <form id="payment-form">
+        <div class="dialog-heading">
+            <div>
+                <span class="eyebrow">REMBOURSEMENT</span>
+                <h2>Enregistrer un versement</h2>
+            </div>
+
+            <button type="button" id="close-payment-dialog"
+                class="close-button">×</button>
+        </div>
+
+        <p id="payment-client"></p>
+        <p id="payment-remaining"></p>
+
+        <input type="hidden" id="payment-credit-id">
+
+        <label for="payment-amount">Montant versé (FCFA)</label>
+        <input
+            id="payment-amount"
+            type="number"
+            min="1"
+            required
+            placeholder="Ex. : 5000"
+        >
+
+        <button type="submit" class="primary-button submit-sale">
+            Confirmer le versement
+        </button>
+    </form>
+</dialog>
 
 </body>
 </html>

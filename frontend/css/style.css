@@ -1736,3 +1736,191 @@ textarea:focus {
         padding: 12px 10px;
     }
 }
+
+
+/* ==========================================
+   PME MANAGER - INTERFACE SOBRE
+   Harmonisation du tableau de bord
+========================================== */
+
+/* Surface générale */
+:root {
+    --shadow-soft: none;
+    --shadow-card: none;
+}
+
+/* Cartes et panneaux */
+.metric-card,
+.panel,
+.module-placeholder {
+    border: 1px solid #E1E5DF;
+    border-radius: 4px;
+    box-shadow: none;
+}
+
+/* Aucun mouvement décoratif au survol */
+.metric-card:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+/* Indicateurs */
+.metric-card {
+    min-height: 120px;
+    padding: 19px 20px;
+    justify-content: flex-start;
+    gap: 8px;
+}
+
+.metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    margin-bottom: 8px;
+}
+
+.metric-card > strong {
+    margin-top: 0;
+    font-size: 25px;
+    font-weight: 700;
+}
+
+.metric-note {
+    margin-top: 2px;
+    font-size: 10px;
+}
+
+.metric-decoration {
+    display: none;
+}
+
+/* Indicateur principal */
+.metric-card.primary-metric {
+    background: var(--forest-deep);
+    border-color: var(--forest-deep);
+    border-radius: 4px;
+}
+
+/* Titres */
+.welcome-section h1 {
+    font-size: clamp(32px, 3.5vw, 46px);
+    font-weight: 700;
+    letter-spacing: -1.5px;
+}
+
+.welcome-section p {
+    margin-top: 8px;
+}
+
+/* Boutons */
+.primary-button {
+    border-radius: 3px;
+    box-shadow: none;
+}
+
+.primary-button:hover {
+    transform: none;
+    box-shadow: none;
+}
+
+/* Panneaux */
+.panel {
+    padding: 22px;
+}
+
+.panel-heading h2 {
+    font-size: 21px;
+    font-weight: 700;
+}
+
+/* Graphique */
+.sales-panel,
+.stock-panel,
+.transactions-panel {
+    border-radius: 4px;
+    box-shadow: none;
+}
+
+.bar {
+    border-radius: 0;
+}
+
+.bar.highlighted {
+    background: var(--copper);
+}
+
+/* Résumé du stock : suppression des petites cartes */
+.stock-summary > div {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 8px 12px 8px 0;
+}
+
+.stock-summary > div:first-child {
+    border-right: 1px solid var(--line);
+}
+
+.stock-summary strong {
+    font-size: 27px;
+    font-weight: 700;
+}
+
+/* Alertes de stock */
+.stock-count {
+    background: transparent;
+    border-radius: 0;
+    padding: 4px 0;
+    color: var(--warning);
+    font-weight: 600;
+}
+
+.product-symbol {
+    width: 32px;
+    height: auto;
+    background: transparent;
+    border-radius: 0;
+    color: var(--forest);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.stock-quantity.warning {
+    background: transparent;
+    border-radius: 0;
+    padding: 4px 0;
+    color: var(--warning);
+    font-weight: 600;
+}
+
+/* Tableau des opérations */
+.transactions-panel thead {
+    background: transparent;
+}
+
+.transactions-panel th {
+    border-bottom: 1px solid var(--line);
+}
+
+.transactions-panel tbody tr:hover {
+    background: #F7F8F5;
+}
+
+/* Statuts */
+.status {
+    border-radius: 2px;
+}
+
+/* Champs */
+input,
+select,
+textarea {
+    border-radius: 3px;
+}
+
+/* Transitions discrètes */
+button,
+.metric-card,
+.bar {
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
