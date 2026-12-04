@@ -10,10 +10,11 @@
 
     <title>PME Manager | Espace de gestion</title>
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="css/style.css">
     <script src="js/app.js" defer></script>
@@ -27,9 +28,30 @@
     <aside class="sidebar" id="sidebar">
 
         <a href="#" class="brand">
-            <span class="brand-mark">P.</span>
-            <span class="brand-name">PME<span>Manager</span></span>
-        </a>
+    <span class="brand-mark">
+        <svg viewBox="0 0 48 48" role="img" aria-label="Logo PME Manager">
+            <path d="M24 3 L42 13.5 V34.5 L24 45 L6 34.5 V13.5 Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linejoin="round"/>
+            <path d="M14 30 V19 L21 26 L28 19 V30"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"/>
+            <path d="M29 30 L36 16 M30 16 H36 V22"
+                  fill="none"
+                  stroke="#E4B77F"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"/>
+        </svg>
+    </span>
+
+    <span class="brand-name">PME<span>Manager</span></span>
+</a>
 
         <div class="workspace">
             <span class="workspace-label">ESPACE DE TRAVAIL</span>
@@ -355,6 +377,7 @@
 </div>
 
 <!-- SALE MODAL -->
+
 <dialog id="sale-dialog" class="sale-dialog">
     <form id="sale-form" method="dialog">
         <div class="dialog-heading">
@@ -367,10 +390,25 @@
         </div>
 
         <label for="sale-client">Nom du client</label>
-        <input id="sale-client" type="text" placeholder="Nom du client" required>
+        <input id="sale-client" type="text"
+            placeholder="Nom du client" required>
 
-        <label for="sale-amount">Montant (FCFA)</label>
-        <input id="sale-amount" type="number" min="1" placeholder="Ex. 25000" required>
+        <label for="sale-product">Produit</label>
+        <select id="sale-product" required>
+            <option value="">Sélectionner un produit</option>
+        </select>
+
+        <label for="sale-quantity">Quantité</label>
+        <input id="sale-quantity" type="number"
+            min="1" value="1" required>
+
+        <label for="sale-unit-price">Prix unitaire (FCFA)</label>
+        <input id="sale-unit-price" type="number"
+            readonly placeholder="Prix automatique">
+
+        <label for="sale-amount">Montant total (FCFA)</label>
+        <input id="sale-amount" type="number"
+            min="1" readonly required>
 
         <label for="sale-payment">Mode de paiement</label>
         <select id="sale-payment" required>
@@ -384,6 +422,7 @@
         </button>
     </form>
 </dialog>
+
 
 </body>
 </html>

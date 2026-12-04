@@ -14,6 +14,60 @@ const breadcrumb = document.querySelector("#breadcrumb-current");
 const saleDialog = document.querySelector("#sale-dialog");
 const saleForm = document.querySelector("#sale-form");
 
+
+const saleProductSelect = document.querySelector("#sale-product");
+const saleQuantityInput = document.querySelector("#sale-quantity");
+const saleUnitPriceInput = document.querySelector("#sale-unit-price");
+const saleAmountInput = document.querySelector("#sale-amount");
+
+// Charger les produits dans le formulaire de vente
+let saleProducts = [];
+
+async function loadSaleProducts() {
+    saleProducts = await getAllProducts();
+
+    saleProductSelect.innerHTML = `
+        <option value="">Sélectionner un produit</option>
+    `;
+
+    saleProducts.forEach(product => {
+        const option = document.createElement("option");
+
+        option.value = product.id;
+        option.textContent =
+            `${product.name} | ${formatAmount(product.sellingPrice)} FCFA | Stock : ${product.quantity}`;
+
+        // Empêcher de sélectionner un produit sans stock
+        option.disabled = Number(product.quantity) <= 0;
+
+        saleProductSelect.appendChild(option);
+    });
+
+    updateSaleTotal();
+}
+// Mettre à jour le prix et le montant total
+function updateSaleTotal() {
+    const product = saleProducts.find(
+        item => String(item.id) === saleProductSelect.value
+    );
+
+    const quantity = Number(saleQuantityInput.value);
+
+    if (!product || !Number.isInteger(quantity) || quantity < 1) {
+        saleUnitPriceInput.value = "";
+        saleAmountInput.value = "";
+        return;
+    }
+
+    saleUnitPriceInput.value = product.sellingPrice;
+    saleAmountInput.value = product.sellingPrice * quantity;
+}
+
+// Actualiser le calcul lors des changements
+saleProductSelect.addEventListener("change", updateSaleTotal);
+saleQuantityInput.addEventListener("input", updateSaleTotal);
+
+
 const originalDashboard = pageContent?.innerHTML ?? "";
 
 // ==========================================
@@ -24,6 +78,7 @@ const DB_NAME = "PMEManagerDB";
 const DB_VERSION = 2;
 const SALES_STORE = "sales";
 const PRODUCTS_STORE = "products";
+
 
 function openDatabase() {
     return new Promise((resolve, reject) => {
@@ -37,32 +92,18 @@ function openDatabase() {
         request.onupgradeneeded = event => {
             const db = event.target.result;
 
+            // Magasin des ventes
             if (!db.objectStoreNames.contains(SALES_STORE)) {
-                const store = db.createObjectStore(SALES_STORE, {
+                const salesStore = db.createObjectStore(SALES_STORE, {
                     keyPath: "id"
                 });
 
-                store.createIndex("date", "date", {
-                    unique: false
-                });
-            }
-        };
-
-        request.onupgradeneeded = event => {
-            const db = event.target.result;
-
-            // Magasin des ventes : on conserve les données existantes
-            if (!db.objectStoreNames.contains(SALES_STORE)) {
-                const store = db.createObjectStore(SALES_STORE, {
-                    keyPath: "id"
-                });
-
-                store.createIndex("date", "date", {
+                salesStore.createIndex("date", "date", {
                     unique: false
                 });
             }
 
-            // Nouveau magasin des produits
+            // Magasin des produits
             if (!db.objectStoreNames.contains(PRODUCTS_STORE)) {
                 const productStore = db.createObjectStore(PRODUCTS_STORE, {
                     keyPath: "id"
@@ -75,6 +116,7 @@ function openDatabase() {
         };
 
         request.onsuccess = () => resolve(request.result);
+
         request.onerror = () => reject(request.error);
     });
 }
@@ -104,6 +146,76 @@ async function saveSale(sale) {
         };
     });
 }
+
+
+async function saveSaleWithStock(sale) {
+    const db = await openDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction(
+            [SALES_STORE, PRODUCTS_STORE],
+            "readwrite"
+        );
+
+        const salesStore = transaction.objectStore(SALES_STORE);
+        const productsStore = transaction.objectStore(PRODUCTS_STORE);
+
+        let failure = null;
+
+        const request = productsStore.get(sale.productId);
+
+        request.onsuccess = () => {
+            const product = request.result;
+
+            if (!product) {
+                failure = new Error("Produit introuvable.");
+                transaction.abort();
+                return;
+            }
+
+            const currentStock = Number(product.quantity);
+            const quantitySold = Number(sale.quantity);
+
+            if (quantitySold < 1 || currentStock < quantitySold) {
+                failure = new Error("Stock insuffisant pour cette vente.");
+                transaction.abort();
+                return;
+            }
+
+            // Déduire la quantité vendue
+            product.quantity = currentStock - quantitySold;
+
+            // Mettre à jour le produit
+            productsStore.put(product);
+
+            // Enregistrer la vente
+            salesStore.add(sale);
+        };
+
+        request.onerror = () => {
+            failure = request.error;
+            transaction.abort();
+        };
+
+        transaction.oncomplete = () => {
+            db.close();
+            resolve(sale);
+        };
+
+        transaction.onabort = () => {
+            db.close();
+            reject(
+                failure || transaction.error ||
+                new Error("La transaction a échoué.")
+            );
+        };
+
+        transaction.onerror = () => {
+            failure = transaction.error;
+        };
+    });
+}
+
 
 async function getAllSales() {
     const db = await openDatabase();
@@ -831,35 +943,66 @@ document.addEventListener("submit", async event => {
 });
 
 
+// OUVERTURE DE LA FENÊTRE NOUVELLE VENTE
+
+document.addEventListener("click", event => {
+    const newSaleButton = event.target.closest("#new-sale");
+
+    if (!newSaleButton) return;
+
+    const dialog = document.querySelector("#sale-dialog");
+
+    if (dialog && !dialog.open) {
+        loadSaleProducts();
+        dialog.showModal();
+    }
+});
+
+
 document.querySelector("#close-dialog")?.addEventListener("click", () => {
     saleDialog?.close();
 });
+
 
 saleForm?.addEventListener("submit", async event => {
     event.preventDefault();
 
     const client = document.querySelector("#sale-client").value.trim();
-    const amount = Number(document.querySelector("#sale-amount").value);
+    const productId = saleProductSelect.value;
+    const quantity = Number(saleQuantityInput.value);
     const payment = document.querySelector("#sale-payment").value;
 
-    if (!client || !Number.isFinite(amount) || amount <= 0) {
+    const product = saleProducts.find(
+        item => String(item.id) === productId
+    );
+
+    if (!client || !product || !Number.isInteger(quantity) || quantity < 1) {
         alert("Veuillez vérifier les informations de la vente.");
         return;
     }
 
+    if (Number(product.quantity) < quantity) {
+        alert("Stock insuffisant pour ce produit.");
+        return;
+    }
+
+    const amount = Number(product.sellingPrice) * quantity;
+
     const sale = {
         id: crypto.randomUUID(),
         client,
+        productId: product.id,
+        productName: product.name,
+        quantity,
+        unitPrice: Number(product.sellingPrice),
         amount,
         payment,
         date: new Date().toISOString()
     };
 
     try {
-        // Sauvegarde réelle dans IndexedDB.
-        await saveSale(sale);
+        await saveSaleWithStock(sale);
 
-        // Affichage uniquement après confirmation de sauvegarde.
         const sales = await getAllSales();
 
         displaySale(sale);
@@ -868,17 +1011,17 @@ saleForm?.addEventListener("submit", async event => {
         saleForm.reset();
         saleDialog.close();
 
-        alert("Vente enregistrée avec succès !");
+        await renderProductsPage();
+
+        alert("Vente enregistrée ! Le stock a été mis à jour.");
 
     } catch (error) {
-        console.error("Erreur de sauvegarde :", error);
+        console.error("Erreur de vente :", error);
 
-        alert(
-            "Impossible d'enregistrer la vente.\n" +
-            "Vérifiez votre navigateur et réessayez."
-        );
+        alert(error.message || "Impossible d'enregistrer la vente.");
     }
 });
+
 
 // ==========================================
 // 6. GRAPHIQUE
