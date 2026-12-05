@@ -1201,95 +1201,7 @@ async function renderExpensesPage() {
     `;
 }
 
-function createExpenseDialog() {
-    const existingDialog = document.querySelector("#expense-dialog");
 
-    if (existingDialog) existingDialog.remove();
-
-    const dialog = document.createElement("dialog");
-
-    dialog.id = "expense-dialog";
-    dialog.className = "sale-dialog";
-
-    dialog.innerHTML = `
-        <form id="expense-form" class="dialog-form">
-
-            <div class="panel-heading">
-                <div>
-                    <span class="eyebrow">GESTION FINANCIÈRE</span>
-                    <h2>Nouvelle dépense</h2>
-                </div>
-
-                <button type="button" id="close-expense-dialog">
-                    ✕
-                </button>
-            </div>
-
-            <label>
-                Description
-                <input
-                    type="text"
-                    name="description"
-                    placeholder="Ex : Achat de fournitures"
-                    required
-                >
-            </label>
-
-            <label>
-                Catégorie
-                <select name="category" required>
-                    <option value="">Choisir une catégorie</option>
-                    <option value="Transport">Transport</option>
-                    <option value="Loyer">Loyer</option>
-                    <option value="Électricité">Électricité</option>
-                    <option value="Eau">Eau</option>
-                    <option value="Fournitures">Fournitures</option>
-                    <option value="Salaires">Salaires</option>
-                    <option value="Achats marchandises">Achats marchandises</option>
-                    <option value="Entretien">Entretien</option>
-                    <option value="Autres">Autres</option>
-                </select>
-            </label>
-
-            <label>
-                Montant (FCFA)
-                <input
-                    type="number"
-                    name="amount"
-                    min="1"
-                    step="1"
-                    placeholder="Ex : 15000"
-                    required
-                >
-            </label>
-
-            <label>
-                Date de la dépense
-                <input
-                    type="date"
-                    name="date"
-                    required
-                    value="${new Date().toISOString().slice(0, 10)}"
-                >
-            </label>
-
-            <div class="dialog-actions">
-                <button type="button" id="cancel-expense">
-                    Annuler
-                </button>
-
-                <button type="submit" class="primary-button">
-                    Enregistrer la dépense
-                </button>
-            </div>
-
-        </form>
-    `;
-
-    document.body.appendChild(dialog);
-
-    return dialog;
-}
 
 // ==========================================
 // 2. NAVIGATION
@@ -1433,9 +1345,12 @@ async function updateDashboardMetrics(sales) {
         0
     );
 
-    const totalCredits = sales
-        .filter(sale => sale.payment === "Crédit")
-        .reduce((total, sale) => total + Number(sale.amount || 0), 0);
+    const credits = await getAllCredits();
+
+    const totalCredits = credits.reduce(
+    (total, credit) => total + Number(credit.remainingAmount || 0),
+    0
+  );
 
     // Récupération des dépenses enregistrées
     const expenses = await getAllExpenses();
@@ -1482,15 +1397,29 @@ async function updateDashboardMetrics(sales) {
     }
 }
 
+function computeMetrics({ sales, credits, expenses }) {
+  const sum = (list, fn) => list.reduce((t, x) => t + Number(fn(x) || 0), 0);
+
+  const revenue = sum(sales, s => s.amount);
+  const outstanding = sum(credits.filter(c => c.status !== "paid"), c => c.remainingAmount);
+  const cashIn = sum(sales.filter(s => s.payment !== "Crédit"), s => s.amount)
+               + sum(credits, c => c.paidAmount);
+  const cashBalance = cashIn - sum(expenses, e => e.amount);
+
+  return { revenue, outstanding, cashIn, cashBalance };
+}
 
 
 // ==========================================
 // MISE À JOUR DU PANNEAU DE STOCK
 // ==========================================
 
+
 async function updateDashboardStock() {
+    let db;
+
     try {
-        const db = await openDatabase();
+        db = await openDatabase();
 
         const products = await new Promise((resolve, reject) => {
             const transaction = db.transaction("products", "readonly");
@@ -1561,6 +1490,11 @@ async function updateDashboardStock() {
 
     } catch (error) {
         console.error("Erreur lors du chargement du stock :", error);
+
+    } finally {
+        if (db) {
+            db.close();
+        }
     }
 }
 
@@ -1616,12 +1550,13 @@ function displaySale(sale) {
         return;
     }
 
-    // Evite d'afficher deux fois la même vente.
+    // Évite les doublons.
     if (tableBody.querySelector(`[data-sale-id="${sale.id}"]`)) {
         return;
     }
 
-    tableBody.prepend(createSaleRow(sale));
+    // Ajoute la vente à la suite, sans inverser le tri.
+    tableBody.appendChild(createSaleRow(sale));
 }
 
 async function restoreSavedSales() {
@@ -1631,8 +1566,8 @@ async function restoreSavedSales() {
         const tableBody = getSalesTableBody();
 
         if (tableBody) {
-            tableBody.innerHTML = "";
-            sales.forEach(displaySale);
+            const rows = sales.map(createSaleRow);
+            tableBody.replaceChildren(...rows);
         }
 
         await updateDashboardMetrics(sales);
@@ -1647,7 +1582,7 @@ async function restoreSavedSales() {
 async function initializeApp() {
     try {
         await restoreSavedSales();
-
+        await updateDashboardStock();
         console.log("PME Manager : base de données connectée.");
 
     } catch (error) {
@@ -1877,25 +1812,21 @@ saleForm?.addEventListener("submit", async event => {
     };
 
     try {
-        await saveSaleWithStock(sale);
+    await saveSaleWithStock(sale);
 
-        const sales = await getAllSales();
+    saleForm.reset();
+    saleDialog.close();
 
-        displaySale(sale);
-        updateDashboardMetrics(sales);
+    // Actualiser le tableau de bord et le stock.
+    await showPage("dashboard");
 
-        saleForm.reset();
-        saleDialog.close();
+    alert("Vente enregistrée ! Le stock a été mis à jour.");
 
-        await renderProductsPage();
+} catch (error) {
+    console.error("Erreur de vente :", error);
 
-        alert("Vente enregistrée ! Le stock a été mis à jour.");
-
-    } catch (error) {
-        console.error("Erreur de vente :", error);
-
-        alert(error.message || "Impossible d'enregistrer la vente.");
-    }
+    alert(error.message || "Impossible d'enregistrer la vente.");
+}
 });
 
 
@@ -2084,3 +2015,34 @@ document.addEventListener("click", async event => {
         }
     }
 });
+
+let dbPromise;
+function getDB() {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = e => migrate(req.result, e.oldVersion);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+
+if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+        navigator.serviceWorker
+            .register("./service-worker.js")
+            .then(() => {
+                console.log("PME Manager : Service Worker activé.");
+            })
+            .catch(error => {
+                console.error("Erreur Service Worker :", error);
+            });
+    });
+}
+
+// Empêche le navigateur d'effacer les données IndexedDB
+navigator.storage?.persist?.();
